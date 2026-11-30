@@ -1,0 +1,8 @@
+# Work session handoff — 2026-11-30
+
+- Recovered the existing project and private course pack. Indexed 125 chunks from two derived SYDE 671 PDFs; original slide ZIP remains unavailable here.
+- Re-ran all 10 Python tests successfully; Python compilation and Node JS syntax check passed. Local HTTP `/api/info` returned both document names and 125 chunks; synthetic demo returned five chunks. Git staging inspection excluded private PDFs.
+- Chromium navigation to the localhost server was blocked by the execution environment (`ERR_BLOCKED_BY_ADMINISTRATOR`); visual browser/keyboard/recording checks remain pending. Ollama is not installed here and no live LLM was tested. Do not claim a live demo, accessibility compliance, or completed deployment.
+- GitHub authenticated login: `cathymina`. Lookup of `cathymina/vision-colab` returned 404 (missing or inaccessible); available connector does not support repository creation. Create an empty private repository, authorize the connector for it, then publish only the code. Do not push course PDFs or student notes.
+- `Start_Mac.command` provides a macOS local launcher. It installs the dependency, runs tests, and offers offline mode or local Ollama. The script syntax was checked in the build environment; it has not been run on macOS. Model download and local app permissions require the user's Mac.
+- Before submission: follow `docs/DEMO.md`, validate real model answers against the source PDF, record a demo with synthetic notes only unless permission is granted, and add the verified GitHub link to the resume. Keep all nine patents and three awards.
