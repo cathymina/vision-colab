@@ -6,3 +6,11 @@ __pycache__/
 data/*
 !data/README.md
 !data/demo.md
+
+.env.*
+*.pdf
+*.gguf
+*.pem
+*.key
+*.zip
+course-index.json.gz

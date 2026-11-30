@@ -1,5 +1,6 @@
 """Local course retrieval + bounded agent orchestration. No network in demo mode."""
 import json
+import gzip
 import math
 import os
 import re
@@ -33,6 +34,7 @@ class Chunk:
     file: str
     page: int
     text: str
+    ocr: bool = False
 
 
 def chunks(text, size=170, overlap=35):
@@ -57,6 +59,14 @@ class Index:
     def load(cls, directory):
         directory = Path(directory)
         rows, warnings = [], []
+        cache = directory / 'course-index.json.gz'
+        if cache.exists():
+            with gzip.open(cache, 'rt', encoding='utf-8') as fp:
+                data = json.load(fp)
+            idx = cls([Chunk(**row) for row in data['chunks']])
+            idx.demo = False
+            idx.warnings = data['warnings']
+            return idx
         files = sorted(directory.glob('*.pdf'))
         if files:
             import pymupdf
@@ -76,7 +86,7 @@ class Index:
         else:
             demo = directory/'demo.md'
             if demo.exists():
-                rows = [Chunk(demo.name, i, t.strip()) for i,t in enumerate(demo.read_text().split('\n## '), 1) if i>1]
+                rows = [Chunk(demo.name, i, t.strip()) for i,t in enumerate(demo.read_text().split('\n## ')[1:], 1)]
         idx = cls(rows)
         idx.warnings = warnings
         idx.demo = not bool(files)
@@ -108,7 +118,7 @@ class Index:
         if not ranks or ranks[0][0] < .5:
             return []
         return [dict(id=f'S{j}', file=self.rows[i].file, page=self.rows[i].page,
-                     text=self.rows[i].text, score=round(score,3)) for j,(score,i) in enumerate(ranks[:k],1)]
+                     text=self.rows[i].text, ocr=self.rows[i].ocr, score=round(score,3)) for j,(score,i) in enumerate(ranks[:k],1)]
 
 
 class LLM:
@@ -120,9 +130,21 @@ class LLM:
 
     def __call__(self, role, payload):
         prompt = (ROOT/'prompts'/f'{role}.txt').read_text(encoding='utf-8')
+        if role == 'reviewer':
+            fields = {'reason': {'type': 'string'}, 'passed': {'type': 'boolean'}}
+        else:
+            fields = {'status': {'type':'string','enum':['ok','insufficient']},
+                      'text': {'type':'string'}, 'citations': {'type':'array','minItems':1,
+                      'items': {'type':'string','enum':[row['id'] for row in payload['evidence']]}}}
+            if role == 'quiz':
+                fields['answer'] = {'type':'string'}
+            if payload.get('language') == 'English + Chinese':
+                fields['translation'] = {'type':'string'}
+                prompt += ' Write text in English and translation in Simplified Chinese.'
+        schema = {'type':'object','properties':fields,'required':list(fields),'additionalProperties':False}
         body = json.dumps({'model':self.model,'messages':[{'role':'system','content':prompt},
             {'role':'user','content':json.dumps(payload,ensure_ascii=False)}],
-            'temperature':0.1, 'max_tokens':1200}).encode()
+            'temperature':0, 'max_tokens':650,'response_format':{'type':'json_schema','json_schema':{'name':role,'strict':True,'schema':schema}}}).encode()
         headers = {'Content-Type':'application/json'}
         if self.key:
             headers['Authorization'] = 'Bearer '+self.key
@@ -134,6 +156,10 @@ class LLM:
         result = json.loads(raw)
         if not isinstance(result,dict):
             raise ValueError('Expected object')
+        if 'translation' in fields and result.get('status') == 'ok':
+            if not re.search('[a-zA-Z]{3}', result['text']) or not re.search('[\u3400-\u9fff]', result['translation']):
+                raise ValueError('Missing bilingual output')
+            result['text'] += '\n\n' + result.pop('translation')
         return result
 
 
@@ -153,6 +179,10 @@ def valid_candidate(out, evidence, mode):
 class Workflow:
     def __init__(self,index,llm=None):
         self.index=index
+        if isinstance(llm, LLM) and not index.demo:
+            from urllib.parse import urlsplit
+            if urlsplit(llm.base).hostname not in ('localhost','127.0.0.1','::1'):
+                raise ValueError('Private documents require a loopback model endpoint.')
         self.llm=llm
         self.quizzes={}
 
